@@ -1,6 +1,5 @@
 from database import db
 from datetime import datetime
-from dateutil.relativedelta import relativedelta
 import random
 import string
 import re

@@ -1434,11 +1434,191 @@ def main_menu():
         elif choice == 7:
             analytics_menu()
 
+def initialize_system():
+    print_header("系统初始化")
+    print("正在检查系统组件...")
+    
+    try:
+        from upgrade_db import upgrade_database
+        result = upgrade_database()
+        print("  ✓ 数据库检查完成")
+    except Exception as e:
+        print(f"  ⚠ 数据库升级警告: {e}")
+    
+    try:
+        from member_manager import member_manager
+        stats = member_manager.get_member_statistics()
+        print(f"  ✓ 会员管理模块就绪 (总会员: {stats['total_members']})")
+    except Exception as e:
+        print(f"  ✗ 会员管理模块失败: {e}")
+        return False
+    
+    try:
+        from transaction_manager import transaction_manager
+        print("  ✓ 交易管理模块就绪")
+    except Exception as e:
+        print(f"  ✗ 交易管理模块失败: {e}")
+        return False
+    
+    try:
+        from coupon_manager import coupon_manager
+        print("  ✓ 优惠券管理模块就绪")
+    except Exception as e:
+        print(f"  ✗ 优惠券管理模块失败: {e}")
+        return False
+    
+    try:
+        from points_manager import points_manager
+        print("  ✓ 积分管理模块就绪")
+    except Exception as e:
+        print(f"  ✗ 积分管理模块失败: {e}")
+        return False
+    
+    try:
+        from garment_manager import garment_manager
+        print("  ✓ 衣物管理模块就绪")
+    except Exception as e:
+        print(f"  ✗ 衣物管理模块失败: {e}")
+        return False
+    
+    try:
+        from birthday_reminder import birthday_reminder
+        print("  ✓ 生日提醒模块就绪")
+    except Exception as e:
+        print(f"  ✗ 生日提醒模块失败: {e}")
+        return False
+    
+    try:
+        from analytics import analytics
+        print("  ✓ 分析报表模块就绪")
+    except Exception as e:
+        print(f"  ✗ 分析报表模块失败: {e}")
+        return False
+    
+    print("\n✓ 系统初始化完成！")
+    pause()
+    return True
+
+def system_info_menu():
+    while True:
+        print_header("系统信息")
+        
+        try:
+            stats = member_manager.get_member_statistics()
+            levels = member_manager.get_member_level_config()
+            
+            print(f"\n【系统状态】")
+            print(f"  当前时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+            print(f"  数据库: dry_cleaning.db")
+            
+            print(f"\n【会员统计】")
+            print(f"  总会员数: {stats['total_members']}")
+            print(f"  活跃会员: {stats['active_members']}")
+            print(f"  停用会员: {stats['inactive_members']}")
+            print(f"  会员总余额: ¥{stats['total_balance']:.2f}")
+            print(f"  会员总积分: {stats['total_points']}")
+            
+            print(f"\n【会员等级分布】")
+            for level_name, count in stats['level_statistics'].items():
+                print(f"  {level_name}: {count} 人")
+            
+            print(f"\n【会员等级配置】")
+            for level in levels:
+                discount = f"{level['discount_rate'] * 10}折" if level['discount_rate'] < 1 else "无折扣"
+                print(f"  {level['level_name']}: 消费≥¥{level['min_consume']:.0f}, {discount}, 积分{level['points_multiplier']}倍")
+            
+            upcoming = birthday_reminder.check_upcoming_birthdays(7)
+            if upcoming:
+                print(f"\n【即将过生日的会员 ({len(upcoming)}人)】")
+                for m in upcoming[:5]:
+                    days_text = "今天" if m['days_until_birthday'] == 0 else f"{m['days_until_birthday']}天后"
+                    print(f"  - {m['name']} ({m['phone']}): {days_text}")
+            
+            overdue = garment_manager.get_overdue_garments()
+            if overdue:
+                print(f"\n【逾期未取衣物 ({len(overdue)}件)】")
+                for g in overdue[:5]:
+                    print(f"  - {g['member_name']}: {g['garment_name']} (预计{g['expected_delivery_date']})")
+                    
+        except Exception as e:
+            print(f"\n获取系统信息失败: {e}")
+        
+        print()
+        print_menu(["刷新", "数据库升级检查"])
+        
+        choice = get_input("请选择 (0返回): ", input_type=int)
+        
+        if choice == 0:
+            break
+        elif choice == 1:
+            continue
+        elif choice == 2:
+            print_header("数据库升级检查")
+            try:
+                from upgrade_db import upgrade_database
+                upgrade_database()
+            except Exception as e:
+                print(f"升级失败: {e}")
+            pause()
+
+def main_menu():
+    while True:
+        print_header("干洗店会员管理系统")
+        print(f"  当前时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print()
+        print_menu([
+            "会员管理",
+            "充值消费",
+            "优惠券管理",
+            "积分管理",
+            "衣物护理记录",
+            "生日提醒",
+            "消费分析报表",
+            "系统信息"
+        ])
+        
+        try:
+            choice = get_input("请选择功能模块 (0退出): ", input_type=int)
+            
+            if choice == 0:
+                print("\n感谢使用干洗店会员管理系统，再见！")
+                sys.exit(0)
+            elif choice == 1:
+                member_management_menu()
+            elif choice == 2:
+                transaction_menu()
+            elif choice == 3:
+                coupon_menu()
+            elif choice == 4:
+                points_menu()
+            elif choice == 5:
+                garment_menu()
+            elif choice == 6:
+                birthday_menu()
+            elif choice == 7:
+                analytics_menu()
+            elif choice == 8:
+                system_info_menu()
+            else:
+                print("\n无效的选择，请重新输入。")
+                pause()
+        except Exception as e:
+            print(f"\n发生错误: {e}")
+            import traceback
+            traceback.print_exc()
+            pause()
+
 if __name__ == "__main__":
     try:
+        if not initialize_system():
+            print("\n系统初始化失败，无法启动。")
+            sys.exit(1)
+        
         main_menu()
     except KeyboardInterrupt:
         print("\n\n程序已退出。")
     except Exception as e:
-        print(f"\n发生错误: {e}")
+        print(f"\n发生未知错误: {e}")
+        import traceback
+        traceback.print_exc()
         input("按回车键退出...")
