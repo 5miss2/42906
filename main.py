@@ -43,14 +43,66 @@ def get_input(prompt, required=True, input_type=str):
 def pause():
     input("\n按回车键继续...")
 
+def print_member_detail(member):
+    print(f"\n{'='*60}")
+    print(f"                    会员详情")
+    print(f"{'='*60}")
+    print(f"\n【基本信息】")
+    print(f"  会员编号: {member['member_code']}")
+    print(f"  姓名: {member['name']}")
+    print(f"  性别: {member.get('gender', '未设置')}")
+    print(f"  手机: {member['phone']}")
+    print(f"  邮箱: {member.get('email', '未设置') or '未设置'}")
+    print(f"  身份证: {member.get('id_card', '未设置') or '未设置'}")
+    print(f"  生日: {member['birthday'] or '未设置'}")
+    print(f"  地址: {member.get('address', '未设置') or '未设置'}")
+    print(f"  注册日期: {member['join_date']}")
+    
+    print(f"\n【账户信息】")
+    print(f"  会员等级: {member.get('member_level', '普通会员')}")
+    print(f"  账户余额: ¥{member['balance']:.2f}")
+    print(f"  可用积分: {member['points']}")
+    print(f"  累计消费: ¥{member.get('total_consume', 0.0):.2f}")
+    print(f"  最后交易: {member.get('last_transaction_date', '无') or '无'}")
+    print(f"  状态: {'正常' if member['status'] == 'active' else '已停用'}")
+    
+    if member.get('notes'):
+        print(f"\n【备注】")
+        print(f"  {member['notes']}")
+
+def print_member_level_info(level_benefits):
+    if not level_benefits.get("success"):
+        return
+    
+    print(f"\n【会员等级权益】")
+    print(f"  当前等级: {level_benefits['current_level']}")
+    print(f"  消费折扣: {level_benefits['discount_description']}")
+    print(f"  积分倍率: {level_benefits['points_description']}")
+    print(f"  累计消费: ¥{level_benefits['current_total_consume']:.2f}")
+    
+    next_level = level_benefits.get('next_level')
+    if next_level:
+        need_more = next_level['required_consume'] - level_benefits['current_total_consume']
+        print(f"\n  距离下一等级 [{next_level['level_name']}] 还需消费: ¥{need_more:.2f}")
+
 def member_management_menu():
     while True:
         print_header("会员管理系统")
+        
+        stats = member_manager.get_member_statistics()
+        print(f"  总会员数: {stats['total_members']} | 活跃: {stats['active_members']} | 停用: {stats['inactive_members']}")
+        print()
+        
         print_menu([
             "新增会员",
             "查询会员",
+            "查看会员详情",
             "修改会员信息",
             "会员列表",
+            "高级筛选查询",
+            "会员等级管理",
+            "会员统计",
+            "批量操作",
             "停用/启用会员"
         ])
         
@@ -58,13 +110,28 @@ def member_management_menu():
         
         if choice == 0:
             break
+        
         elif choice == 1:
             print_header("新增会员")
-            name = get_input("请输入会员姓名: ")
-            phone = get_input("请输入手机号码: ")
-            birthday = get_input("请输入生日 (格式: YYYY-MM-DD，可选): ", required=False)
+            print("请填写会员信息（带*为必填项）")
+            print()
             
-            result = member_manager.add_member(name, phone, birthday)
+            name = get_input("* 姓名: ")
+            phone = get_input("* 手机号: ")
+            
+            print(f"\n可选信息:")
+            gender = get_input("  性别 (男/女): ", required=False)
+            birthday = get_input("  生日 (YYYY-MM-DD): ", required=False)
+            email = get_input("  邮箱: ", required=False)
+            id_card = get_input("  身份证号: ", required=False)
+            address = get_input("  地址: ", required=False)
+            notes = get_input("  备注: ", required=False)
+            
+            result = member_manager.add_member(
+                name, phone, birthday, gender,
+                address, email, id_card, notes
+            )
+            
             if result["success"]:
                 print(f"\n✓ 会员创建成功！")
                 print(f"  会员编号: {result['member_code']}")
@@ -75,67 +142,314 @@ def member_management_menu():
         elif choice == 2:
             print_header("查询会员")
             keyword = get_input("请输入会员姓名/手机号/会员编号: ")
-            members = member_manager.search_members(keyword)
             
-            if members:
-                print(f"\n找到 {len(members)} 个会员:")
-                for m in members:
-                    print(f"\n  会员编号: {m['member_code']}")
-                    print(f"  姓名: {m['name']}")
-                    print(f"  手机: {m['phone']}")
-                    print(f"  余额: ¥{m['balance']:.2f}")
-                    print(f"  积分: {m['points']}")
-                    print(f"  状态: {'正常' if m['status'] == 'active' else '已停用'}")
+            if keyword.isdigit() and len(keyword) == 11:
+                member = member_manager.get_member_by_phone(keyword)
+                if member:
+                    print_member_detail(member)
+                else:
+                    print("\n✗ 未找到该手机号的会员。")
             else:
-                print("\n未找到匹配的会员。")
+                result = member_manager.search_members(keyword, page_size=100)
+                members = result["members"]
+                
+                if members:
+                    print(f"\n找到 {result['pagination']['total_count']} 个会员:")
+                    for i, m in enumerate(members, 1):
+                        status = "正常" if m['status'] == 'active' else "停用"
+                        print(f"\n  [{i}] 会员编号: {m['member_code']}")
+                        print(f"      姓名: {m['name']} | 手机: {m['phone']}")
+                        print(f"      等级: {m.get('member_level', '普通会员')} | 余额: ¥{m['balance']:.2f} | 状态: {status}")
+                else:
+                    print("\n未找到匹配的会员。")
             pause()
         
         elif choice == 3:
-            print_header("修改会员信息")
+            print_header("查看会员详情")
             member_code = get_input("请输入会员编号: ")
             member = member_manager.get_member_by_code(member_code)
             
             if member:
-                print(f"\n当前信息:")
-                print(f"  姓名: {member['name']}")
-                print(f"  手机: {member['phone']}")
-                print(f"  生日: {member['birthday'] or '未设置'}")
+                print_member_detail(member)
                 
-                print("\n请输入新信息（直接回车保持不变）:")
-                new_name = get_input("新姓名: ", required=False) or member['name']
-                new_phone = get_input("新手机: ", required=False) or member['phone']
-                new_birthday = get_input("新生日 (YYYY-MM-DD): ", required=False)
+                level_benefits = member_manager.get_member_level_benefits(member['id'])
+                print_member_level_info(level_benefits)
                 
-                result = member_manager.update_member(
-                    member['id'],
-                    name=new_name if new_name != member['name'] else None,
-                    phone=new_phone if new_phone != member['phone'] else None,
-                    birthday=new_birthday if new_birthday else None
-                )
-                
-                if result["success"]:
-                    print("\n✓ 会员信息更新成功！")
-                else:
-                    print(f"\n✗ 更新失败: {result['error']}")
+                print(f"\n{'='*60}")
+                print("【最近交易记录】")
+                detail = member_manager.get_member_detail(member['id'])
+                if detail['success']:
+                    if detail['recent_transactions']:
+                        for t in detail['recent_transactions']:
+                            type_name = "充值" if t['transaction_type'] == 'recharge' else "消费"
+                            points_info = f" (+{t['points_earned']}积分)" if t['points_earned'] > 0 else ""
+                            print(f"  [{t['transaction_date'][:10]}] {type_name}: ¥{t['amount']:.2f}{points_info}")
+                    else:
+                        print("  暂无交易记录")
+                    
+                    if detail['active_coupons']:
+                        print(f"\n【可用优惠券 ({len(detail['active_coupons'])}张)】")
+                        for c in detail['active_coupons']:
+                            if c['coupon_type'] == 'fixed':
+                                discount = f"减{c['discount_amount']}元"
+                            else:
+                                discount = f"{c['discount_amount']}折"
+                            print(f"  {c['coupon_code']}: {discount} (有效期至{c['valid_to']})")
+                    
+                    if detail['pending_garments']:
+                        print(f"\n【待取衣物 ({len(detail['pending_garments'])}件)】")
+                        for g in detail['pending_garments']:
+                            print(f"  {g['garment_name']} - {g['status_name']} (预计{g['expected_delivery_date'] or '未知'})")
             else:
                 print("\n✗ 会员不存在。")
             pause()
         
         elif choice == 4:
-            print_header("会员列表")
-            members = member_manager.search_members()
+            print_header("修改会员信息")
+            member_code = get_input("请输入会员编号: ")
+            member = member_manager.get_member_by_code(member_code)
             
-            if members:
-                print(f"\n{'编号':<14} {'姓名':<10} {'手机':<15} {'余额':<10} {'积分':<8} {'状态'}")
-                print("-" * 65)
-                for m in members:
-                    status = "正常" if m['status'] == 'active' else "停用"
-                    print(f"{m['member_code']:<14} {m['name']:<10} {m['phone']:<15} ¥{m['balance']:<8.2f} {m['points']:<8} {status}")
+            if member:
+                print_member_detail(member)
+                
+                print(f"\n{'='*60}")
+                print("请输入新信息（直接回车保持不变，输入'clear'清空）:")
+                print()
+                
+                new_name = get_input("  姓名: ", required=False)
+                new_phone = get_input("  手机: ", required=False)
+                new_gender = get_input("  性别: ", required=False)
+                new_birthday = get_input("  生日 (YYYY-MM-DD): ", required=False)
+                new_email = get_input("  邮箱: ", required=False)
+                new_id_card = get_input("  身份证: ", required=False)
+                new_address = get_input("  地址: ", required=False)
+                new_notes = get_input("  备注: ", required=False)
+                
+                updates = {}
+                if new_name and new_name != member['name']:
+                    updates['name'] = new_name if new_name != 'clear' else None
+                if new_phone and new_phone != member['phone']:
+                    updates['phone'] = new_phone if new_phone != 'clear' else None
+                if new_gender:
+                    updates['gender'] = new_gender if new_gender != 'clear' else None
+                if new_birthday:
+                    updates['birthday'] = new_birthday if new_birthday != 'clear' else None
+                if new_email:
+                    updates['email'] = new_email if new_email != 'clear' else None
+                if new_id_card:
+                    updates['id_card'] = new_id_card if new_id_card != 'clear' else None
+                if new_address:
+                    updates['address'] = new_address if new_address != 'clear' else None
+                if new_notes:
+                    updates['notes'] = new_notes if new_notes != 'clear' else None
+                
+                if updates:
+                    result = member_manager.update_member(member['id'], **updates)
+                    if result["success"]:
+                        print("\n✓ 会员信息更新成功！")
+                    else:
+                        print(f"\n✗ 更新失败: {result['error']}")
+                else:
+                    print("\n没有需要更新的信息。")
             else:
-                print("\n暂无会员数据。")
+                print("\n✗ 会员不存在。")
             pause()
         
         elif choice == 5:
+            print_header("会员列表")
+            page = 1
+            page_size = 10
+            
+            while True:
+                result = member_manager.search_members(page=page, page_size=page_size)
+                members = result["members"]
+                pagination = result["pagination"]
+                
+                print(f"\n{'编号':<14} {'姓名':<10} {'等级':<10} {'余额':<12} {'积分':<8} {'状态'}")
+                print("-" * 70)
+                for m in members:
+                    status = "正常" if m['status'] == 'active' else "停用"
+                    level = m.get('member_level', '普通会员')[:8]
+                    print(f"{m['member_code']:<14} {m['name']:<10} {level:<10} ¥{m['balance']:<10.2f} {m['points']:<8} {status}")
+                
+                print(f"\n第 {pagination['current_page']}/{pagination['total_pages']} 页，共 {pagination['total_count']} 条记录")
+                
+                if pagination['total_pages'] <= 1:
+                    break
+                
+                nav = get_input("\n操作: n下一页, p上一页, g第x页, q退出: ", required=False)
+                if not nav or nav.lower() == 'q':
+                    break
+                elif nav.lower() == 'n' and pagination['has_next']:
+                    page += 1
+                elif nav.lower() == 'p' and pagination['has_prev']:
+                    page -= 1
+                elif nav.lower().startswith('g'):
+                    try:
+                        target_page = int(nav[1:])
+                        if 1 <= target_page <= pagination['total_pages']:
+                            page = target_page
+                    except:
+                        pass
+            
+            pause()
+        
+        elif choice == 6:
+            print_header("高级筛选查询")
+            print("请输入筛选条件（直接回车跳过）:")
+            print()
+            
+            keyword = get_input("  关键词 (姓名/电话/编号): ", required=False)
+            status = get_input("  状态 (active正常/inactive停用): ", required=False)
+            
+            print(f"\n会员等级选项:")
+            levels = member_manager.get_member_level_config()
+            for level in levels:
+                print(f"  {level['level_name']} (累计消费≥¥{level['min_consume']})")
+            member_level = get_input("  会员等级: ", required=False)
+            
+            print(f"\n余额范围:")
+            min_balance = get_input("  最小余额: ", required=False, input_type=float)
+            max_balance = get_input("  最大余额: ", required=False, input_type=float)
+            
+            print(f"\n积分范围:")
+            min_points = get_input("  最小积分: ", required=False, input_type=int)
+            max_points = get_input("  最大积分: ", required=False, input_type=int)
+            
+            print(f"\n注册日期范围 (YYYY-MM-DD):")
+            join_date_from = get_input("  开始日期: ", required=False)
+            join_date_to = get_input("  结束日期: ", required=False)
+            
+            result = member_manager.search_members(
+                keyword=keyword,
+                status=status,
+                member_level=member_level,
+                min_balance=min_balance,
+                max_balance=max_balance,
+                min_points=min_points,
+                max_points=max_points,
+                join_date_from=join_date_from,
+                join_date_to=join_date_to,
+                page_size=100
+            )
+            
+            members = result["members"]
+            if members:
+                print(f"\n找到 {result['pagination']['total_count']} 个匹配的会员:")
+                print(f"\n{'编号':<14} {'姓名':<10} {'等级':<10} {'余额':<12} {'积分':<8}")
+                print("-" * 60)
+                for m in members:
+                    level = m.get('member_level', '普通会员')[:8]
+                    print(f"{m['member_code']:<14} {m['name']:<10} {level:<10} ¥{m['balance']:<10.2f} {m['points']:<8}")
+            else:
+                print("\n没有找到匹配的会员。")
+            pause()
+        
+        elif choice == 7:
+            print_header("会员等级管理")
+            
+            levels = member_manager.get_member_level_config()
+            print(f"\n【会员等级配置】")
+            for level in levels:
+                print(f"\n  等级名称: {level['level_name']}")
+                print(f"  升级条件: 累计消费 ≥ ¥{level['min_consume']:.0f}")
+                print(f"  消费折扣: {level['discount_rate'] * 10 if level['discount_rate'] < 1 else '无'}折")
+                print(f"  积分倍率: {level['points_multiplier']}倍")
+                print(f"  说明: {level['description']}")
+            
+            print(f"\n{'='*60}")
+            print("1. 查看某会员等级详情")
+            print("2. 手动调整会员等级")
+            print("0. 返回")
+            
+            sub_choice = get_input("\n请选择: ", input_type=int)
+            
+            if sub_choice == 1:
+                member_code = get_input("请输入会员编号: ")
+                member = member_manager.get_member_by_code(member_code)
+                if member:
+                    level_benefits = member_manager.get_member_level_benefits(member['id'])
+                    print_member_level_info(level_benefits)
+                else:
+                    print("\n✗ 会员不存在。")
+            
+            elif sub_choice == 2:
+                member_code = get_input("请输入会员编号: ")
+                member = member_manager.get_member_by_code(member_code)
+                if member:
+                    print(f"\n当前等级: {member.get('member_level', '普通会员')}")
+                    print(f"\n可选等级:")
+                    for i, level in enumerate(levels, 1):
+                        print(f"  {i}. {level['level_name']}")
+                    
+                    level_choice = get_input("请选择新等级: ", input_type=int)
+                    if 1 <= level_choice <= len(levels):
+                        new_level = levels[level_choice - 1]['level_name']
+                        result = member_manager.update_member(member['id'], member_level=new_level)
+                        if result["success"]:
+                            print(f"\n✓ 会员等级已调整为: {new_level}")
+                        else:
+                            print(f"\n✗ 调整失败: {result['error']}")
+                else:
+                    print("\n✗ 会员不存在。")
+            
+            pause()
+        
+        elif choice == 8:
+            print_header("会员统计")
+            
+            stats = member_manager.get_member_statistics()
+            
+            print(f"\n【总体统计】")
+            print(f"  总会员数: {stats['total_members']}")
+            print(f"  活跃会员: {stats['active_members']}")
+            print(f"  停用会员: {stats['inactive_members']}")
+            print(f"  会员总余额: ¥{stats['total_balance']:.2f}")
+            print(f"  会员总积分: {stats['total_points']}")
+            
+            print(f"\n【等级分布】")
+            level_stats = stats['level_statistics']
+            for level_name, count in level_stats.items():
+                print(f"  {level_name}: {count} 人")
+            
+            pause()
+        
+        elif choice == 9:
+            print_header("批量操作")
+            print_menu([
+                "批量停用会员",
+                "批量启用会员",
+                "按条件批量操作"
+            ])
+            
+            sub_choice = get_input("请选择: ", input_type=int)
+            
+            if sub_choice in [1, 2]:
+                status = "inactive" if sub_choice == 1 else "active"
+                action = "停用" if sub_choice == 1 else "启用"
+                
+                print(f"\n请输入要{action}的会员ID（多个用逗号分隔，如: 1,2,3）")
+                ids_input = get_input("会员ID列表: ")
+                
+                try:
+                    member_ids = [int(id.strip()) for id in ids_input.split(",") if id.strip()]
+                    if member_ids:
+                        confirm = get_input(f"确认{action} {len(member_ids)} 个会员? (y/n): ", required=False)
+                        if confirm.lower() == 'y':
+                            result = member_manager.batch_update_status(member_ids, status)
+                            if result["success"]:
+                                print(f"\n✓ 已成功{action} {result['updated_count']} 个会员")
+                            else:
+                                print(f"\n✗ 操作失败: {result['error']}")
+                except ValueError:
+                    print("\n✗ 输入格式不正确，请输入数字ID用逗号分隔。")
+            
+            elif sub_choice == 3:
+                print("\n按条件批量操作功能开发中...")
+            
+            pause()
+        
+        elif choice == 10:
             print_header("停用/启用会员")
             member_code = get_input("请输入会员编号: ")
             member = member_manager.get_member_by_code(member_code)

@@ -6,6 +6,17 @@ class TransactionManager:
     def __init__(self):
         self.points_per_yuan = 1
     
+    def _get_member_discount_and_points_multiplier(self, member_id):
+        member = member_manager.get_member_by_id(member_id)
+        if not member:
+            return 1.0, 1.0
+        
+        level_benefits = member_manager.get_member_level_benefits(member_id)
+        if level_benefits["success"]:
+            return level_benefits["discount_rate"], level_benefits["points_multiplier"]
+        
+        return 1.0, 1.0
+    
     def recharge(self, member_id, amount, description="会员充值"):
         if amount <= 0:
             return {"success": False, "error": "充值金额必须大于0"}
@@ -42,7 +53,7 @@ class TransactionManager:
         except Exception as e:
             return {"success": False, "error": str(e)}
     
-    def consume(self, member_id, amount, description="会员消费", use_coupon_id=None):
+    def consume(self, member_id, amount, description="会员消费", use_coupon_id=None, apply_member_discount=True):
         if amount <= 0:
             return {"success": False, "error": "消费金额必须大于0"}
         
@@ -50,20 +61,33 @@ class TransactionManager:
         if not member:
             return {"success": False, "error": "会员不存在"}
         
+        discount_rate, points_multiplier = self._get_member_discount_and_points_multiplier(member_id)
+        
+        original_amount = amount
         final_amount = amount
+        discount_amount = 0.0
+        
+        if apply_member_discount and discount_rate < 1.0:
+            discount_amount = amount * (1 - discount_rate)
+            final_amount = amount * discount_rate
+            description += f" (会员折扣{(1 - discount_rate) * 100:.0f}%，优惠¥{discount_amount:.2f})"
         
         if use_coupon_id:
-            coupon_result = self._apply_coupon(member_id, use_coupon_id, amount)
+            coupon_result = self._apply_coupon(member_id, use_coupon_id, final_amount)
             if coupon_result["success"]:
+                coupon_discount = final_amount - coupon_result["final_amount"]
                 final_amount = coupon_result["final_amount"]
-                description += f" (使用优惠券，优惠{amount - final_amount}元)"
+                description += f" (使用优惠券，优惠¥{coupon_discount:.2f})"
             else:
                 return coupon_result
         
         if member["balance"] < final_amount:
-            return {"success": False, "error": f"余额不足，当前余额: {member['balance']}元，需支付: {final_amount}元"}
+            return {
+                "success": False, 
+                "error": f"余额不足，当前余额: ¥{member['balance']:.2f}元，需支付: ¥{final_amount:.2f}元"
+            }
         
-        points_earned = int(final_amount * self.points_per_yuan)
+        points_earned = int(final_amount * self.points_per_yuan * points_multiplier)
         
         balance_result = member_manager.update_balance_and_points(
             member_id, 
@@ -74,6 +98,8 @@ class TransactionManager:
         if not balance_result["success"]:
             return balance_result
         
+        total_consume_result = member_manager.update_total_consume(member_id, final_amount)
+        
         query = '''
         INSERT INTO transactions (member_id, transaction_type, amount, points_earned, description)
         VALUES (?, ?, ?, ?, ?)
@@ -82,17 +108,31 @@ class TransactionManager:
         
         try:
             transaction_id = db.execute_query(query, params, commit=True)
-            return {
+            
+            result = {
                 "success": True,
                 "transaction_id": transaction_id,
                 "member_name": member["name"],
-                "original_amount": amount,
+                "member_level": member.get("member_level", "普通会员"),
+                "original_amount": original_amount,
+                "discount_amount": discount_amount,
                 "final_amount": final_amount,
+                "discount_rate": discount_rate,
+                "points_multiplier": points_multiplier,
                 "points_earned": points_earned,
                 "new_balance": balance_result["new_balance"],
                 "new_points": balance_result["new_points"],
                 "message": "消费成功"
             }
+            
+            if total_consume_result.get("level_upgraded", False):
+                level_info = member_manager.get_member_level_benefits(member_id)
+                if level_info["success"]:
+                    result["level_upgraded"] = True
+                    result["new_level"] = level_info["current_level"]
+                    result["message"] = f"消费成功！恭喜升级为{level_info['current_level']}！"
+            
+            return result
         except Exception as e:
             return {"success": False, "error": str(e)}
     
